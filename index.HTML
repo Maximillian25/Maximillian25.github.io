@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aplikasi Pencarian Data Excel</title>
+    <!-- Pustaka SheetJS untuk membaca file Excel -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 30px;
+            background-color: #f4f6f9;
+            color: #333;
+        }
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+            background: #fff;
+            padding: 25px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        h2 {
+            color: #2c3e50;
+            margin-top: 0;
+        }
+        .upload-section, .search-section {
+            margin-bottom: 20px;
+            padding: 15px;
+            border: 1px solid #e0e0e0;
+            border-radius: 6px;
+            background: #fafafa;
+        }
+        input[type="file"], input[type="text"] {
+            width: 100%;
+            padding: 10px;
+            margin-top: 5px;
+            box-sizing: border-box;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+        }
+        input[type="text"] {
+            font-size: 16px;
+        }
+        .status {
+            margin-top: 5px;
+            font-size: 14px;
+            font-weight: bold;
+        }
+        .success { color: #27ae60; }
+        .error { color: #c0392b; }
+        .table-container {
+            overflow-x: auto;
+            margin-top: 20px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 12px;
+            text-align: left;
+        }
+        th {
+            background-color: #2980b9;
+            color: white;
+            position: sticky;
+            top: 0;
+        }
+        tr:nth-child(even) { background-color: #f2f2f2; }
+        tr:hover { background-color: #e2f2fe; }
+        .no-data {
+            text-align: center;
+            padding: 20px;
+            color: #7f8c8d;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>Pencarian Data Excel Berbasis Web</h2>
+    <!-- Bagian 1: Unggah File -->
+    <div class="upload-section">
+        <label style="font-weight: bold;">1. Unggah File Excel (.xlsx / .xls):</label>
+        <input type="file" id="excel_file" accept=".xlsx, .xls" />
+        <div id="upload_status" class="status"></div>
+    </div>
+
+    <!-- Bagian 2: Kotak Pencarian -->
+    <div class="search-section">
+        <label style="font-weight: bold;">2. Cari Berdasarkan Nomor/Kata Kunci:</label>
+        <input type="text" id="search_input" placeholder="Ketik nomor atau data yang dicari..." disabled />
+    </div>
+
+    <!-- Bagian 3: Tampilan Hasil -->
+    <div class="table-container">
+        <table id="result_table" style="display: none;">
+            <thead id="table_head"></thead>
+            <tbody id="table_body"></tbody>
+        </table>
+        <div id="empty_message" class="no-data">Silakan unggah file Excel terlebih dahulu.</div>
+    </div>
+</div>
+
+<script>
+    let excelData = []; // Tempat menyimpan data excel setelah diconvert ke JSON
+
+    // Event listener saat file diunggah
+    document.getElementById('excel_file').addEventListener('change', function(e) {
+        const file = e.target.files[0];
+        const statusDiv = document.getElementById('upload_status');
+        const searchInput = document.getElementById('search_input');
+        
+        if (!file) return;
+
+        statusDiv.innerHTML = "Sedang memproses file...";
+        statusDiv.className = "status";
+
+        const reader = new FileReader();
+        
+        reader.onload = function(e) {
+            try {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, { type: 'array' });
+                
+                // Mengambil sheet pertama
+                const firstSheetName = workbook.SheetNames[0];
+                const worksheet = workbook.Sheets[firstSheetName];
+                
+                // Mengubah sheet menjadi format JSON (Array of Objects)
+                excelData = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
+
+                if (excelData.length === 0) {
+                    throw new Error("File Excel kosong atau tidak memiliki baris data.");
+                }
+
+                statusDiv.innerHTML = `Sukses! Berhasil memuat ${excelData.length} baris data.`;
+                statusDiv.className = "status success";
+                
+                // Aktifkan input pencarian
+                searchInput.disabled = false;
+                searchInput.placeholder = "Ketik nomor di sini untuk mencari...";
+                document.getElementById('empty_message').innerHTML = "Silakan ketik nomor pada kolom pencarian di atas.";
+                
+                // Reset pencarian jika ganti file
+                searchInput.value = "";
+                renderTable([]); 
+                
+            } catch (error) {
+                statusDiv.innerHTML = "Gagal membaca file: " + error.message;
+                statusDiv.className = "status error";
+                searchInput.disabled = true;
+                excelData = [];
+            }
+        };
+
+        reader.readAsArrayBuffer(file);
+    });
+
+    // Event listener untuk kolom pencarian (Real-time search)
+    document.getElementById('search_input').addEventListener('input', function(e) {
+        const keyword = e.target.value.trim().toLowerCase();
+        
+        if (keyword === "") {
+            renderTable([]);
+            document.getElementById('empty_message').innerHTML = "Silakan ketik nomor pada kolom pencarian di atas.";
+            return;
+        }
+
+        // Melakukan filter data
+        // Fungsi ini memeriksa seluruh kolom, jika ada nomor/teks yang cocok, baris tersebut diambil
+        const filteredData = excelData.filter(row => {
+            return Object.values(row).some(value => 
+                String(value).toLowerCase().includes(keyword)
+            );
+        });
+
+        renderTable(filteredData);
+    });
+
+    // Fungsi untuk menampilkan data ke dalam tabel HTML
+    function renderTable(data) {
+        const table = document.getElementById('result_table');
+        const thead = document.getElementById('table_head');
+        const tbody = document.getElementById('table_body');
+        const emptyMessage = document.getElementById('empty_message');
+
+        // Jika data hasil filter kosong
+        if (data.length === 0) {
+            table.style.display = "none";
+            emptyMessage.style.display = "block";
+            if(document.getElementById('search_input').value !== "") {
+                emptyMessage.innerHTML = "Data tidak ditemukan.";
+            }
+            return;
+        }
+
+        // Sembunyikan pesan kosong, tampilkan tabel
+        emptyMessage.style.display = "none";
+        table.style.display = "table";
+
+        // Bersihkan isi tabel sebelumnya
+        thead.innerHTML = "";
+        tbody.innerHTML = "";
+
+        // Buat Header Tabel berdasarkan key dari objek data pertama
+        const headers = Object.keys(excelData[0]);
+        const trHead = document.createElement('tr');
+        headers.forEach(header => {
+            const th = document.createElement('th');
+            th.textContent = header;
+            trHead.appendChild(th);
+        });
+        thead.appendChild(trHead);
+
+        // Buat Baris Data (Body)
+        data.forEach(row => {
+            const trBody = document.createElement('tr');
+            headers.forEach(header => {
+                const td = document.createElement('td');
+                td.textContent = row[header];
+                trBody.appendChild(td);
+            });
+            tbody.appendChild(trBody);
+        });
+    }
+</script>
+
+</body>
+</html>
